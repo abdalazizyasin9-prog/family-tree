@@ -252,10 +252,10 @@
             </div>
             <h1 class="text-2xl sm:text-4xl font-extrabold leading-snug">
               شجرة عائلة ياسين
-              <span class="block text-gold-400 mt-1 text-xl sm:text-3xl">فرع الجد الأكبر: عبد القادر بن ياسين بن ياسين</span>
+              <span class="block text-gold-400 mt-1 text-xl sm:text-3xl">فرع الجد: عبد القادر بن ياسين بن ياسين</span>
             </h1>
             <p class="text-white/85 text-sm sm:text-base leading-relaxed max-w-2xl">
-              منصة عائلية رقمية متكاملة لحفظ وتوثيق أنساب ذرية الجد الأكبر عبد القادر بن ياسين بن ياسين، وربط الأجيال المتعاقبة ببيانات دقيقة وموثقة، مع ألبوم صور عائلي وسجل تاريخي محمي بنظام صلاحيات ومراجعة.
+              منصة عائلية رقمية متكاملة لحفظ وتوثيق أنساب ذرية الجد عبد القادر بن ياسين بن ياسين، وربط الأجيال المتعاقبة ببيانات دقيقة وموثقة، مع ألبوم صور عائلي وسجل تاريخي محمي بنظام صلاحيات ومراجعة.
             </p>
 
             <!-- Primary Action Buttons -->
@@ -2842,7 +2842,10 @@ view.insertAdjacentHTML('beforeend', `<style>
 #drill .grid2{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 #drill .node{width:calc(50% - 5px);background:#ece4d2;border:2px solid #ece4d2;border-radius:16px;padding:10px 4px;font-weight:800;font-size:16px;color:#1B2A24}
 #drill .node small{display:block;font-weight:400;font-size:12px;opacity:.75}
-/* sel: لون الجيل يبقى */
+#drill .prof{position:sticky;bottom:88px;z-index:5;display:block;margin:14px auto 0;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#drill .node.m,#drill .node.f{border-width:4px;border-right-width:4px}
+#drill .node i{display:inline-block;width:22px;height:22px;line-height:22px;border-radius:50%;color:#fff!important;font-size:15px}
+#drill .node.m i{background:#2563eb}#drill .node.f i{background:#db2777}
 #drill .node.hit{border-color:#D4AF37}
 #drill .stem{width:3px;height:20px;background:#C5A059;margin:6px auto 0}
 #drill .pill{display:inline-block;background:#ece4d2;color:#86631f;border-radius:99px;padding:5px 14px;font-weight:800;font-size:13px}
@@ -2861,13 +2864,13 @@ renderTree = () => {
   const root = getMemberById(TREE_UI.focusRootId) || getMemberById('root'), box = $('drill');
   $('t-undo').classList.toggle('hidden', !undo || !isAdmin());
   if (!root) { box.innerHTML = '<p>تظهر الشجرة بعد تسجيل الدخول وموافقة المشرف.</p>'; return; }
-  if (!path || path[0] !== root.id) path = [root.id];
+  if (!path || (path.length && path[0] !== root.id)) path = [root.id];
   // أسقط أي اختيار لم يعد صحيحًا بعد نقل أو حذف
   const bad = path.findIndex((id, i) => i && getMemberById(id)?.parentId !== path[i - 1]);
   if (bad > 0) path = path.slice(0, bad);
-  const last = getMemberById(path[path.length - 1]);
+  const last = getMemberById(path[path.length - 1]) || root;
   const card = (m, level) => `<button class="node g${Math.min(getGeneration(m.id) + 1, 6)} ${m.gender === 'female' ? 'f' : 'm'} ${path[level] === m.id ? 'sel' : ''} ${TREE_UI.highlightedId === m.id ? 'hit' : ''}" data-node-id="${E(m.id)}" data-level="${level}"><i>${m.gender === 'female' ? '♀' : '♂'}</i>${E(m.name)}<small>${level ? count(getChildren(m.id).length) : 'الجد الأكبر'}</small></button>`;
-  let html = `<div class="path"><span>المسار: <b>${path.map(id => E(getMemberById(id).name)).join(' ← ')}</b></span><button class="prof">عرض الملف</button></div>
+  let html = `<div class="path"><span>المسار: <b>${(path.length ? path : [root.id]).map(id => E(getMemberById(id).name)).join(' ← ')}</b></span></div>
     <div class="key"><span style="border:2px solid #2563eb">♂ ذكر</span><span style="border:2px solid #db2777">♀ أنثى</span>${[1,2,3,4,5,6].slice(0, getMaxGeneration() + 1).map(g => `<span class="g${g}">الجيل ${ar(g)}</span>`).join('')}</div>
     <div class="gen"><b class="g${Math.min(getGeneration(root.id) + 1, 6)}">الجيل ${ar(getGeneration(root.id) + 1)}</b></div><div class="grid2">${card(root, 0)}</div>`;
   path.forEach((id, i) => {
@@ -2876,11 +2879,11 @@ renderTree = () => {
     html += `<div class="stem"></div><div class="pill">أبناء ${E(m.name)} · ${ar(kids.length)}</div><div class="stem" style="margin:0 auto;height:12px"></div><div class="bar"></div>
       <div class="gen"><b class="g${Math.min(getGeneration(id) + 2, 6)}">الجيل ${ar(getGeneration(id) + 2)}</b></div><div class="grid2">${kids.map(k => card(k, i + 1)).join('')}</div>`;
   });
-  box.innerHTML = html;
+  box.innerHTML = html + `<button class="prof">عرض ملف: ${E(last.name)}</button>`;
   box.querySelector('.prof').onclick = () => openProfileModal(last.id);
   box.querySelectorAll('.node').forEach(b => b.onclick = () => {
     const level = +b.dataset.level, id = b.dataset.nodeId;
-    path = [...path.slice(0, level), id];
+    path = path[level] === id ? path.slice(0, level) : [...path.slice(0, level), id];
     renderTree();
     const next = box.querySelector(`.node[data-level="${level + 1}"]`);
     (next ? next.parentElement.previousElementSibling : box.querySelector(`[data-node-id="${id}"]`)).scrollIntoView({ block:'center', behavior:'smooth' });
