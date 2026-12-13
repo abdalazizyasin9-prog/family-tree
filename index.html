@@ -696,6 +696,10 @@ async function load(user) {
   const admin = (await F.getDoc(ref('admins', user.uid))).exists();
   const snap = await F.getDoc(ref('users', user.uid));
   const p = snap.exists() ? snap.data() : {};
+  if (!admin && !snap.exists()) {
+    Object.assign(p, { id:user.uid, name:user.email, email:user.email, role:'member', linkStatus:'pending', linkedMemberId:null, verificationNote:'' });
+    await F.setDoc(ref('users', user.uid), p);
+  }
   S().currentUser = { ...p, id:user.uid, email:user.email, name:p.name || user.email, role: admin ? 'super_admin' : 'member' };
   if (p.id) cache['users/'+user.uid] = JSON.stringify({ ...p, id:user.uid });
   if (!admin && p.linkStatus !== 'approved') { S().users = p.id ? [p] : []; return window.showToast('حسابك بانتظار موافقة المشرف', 'info'); }
@@ -751,7 +755,9 @@ window.CLOUD = {
       await load(c.user); window.refreshAllViews();
     } finally { window.registering = false; }
   },
-  logout: () => auth && A.signOut(auth)
+  logout: () => auth && A.signOut(auth),
+  users: () => list('users'),
+  setUser: u => F.setDoc(ref('users', u.id), u).then(() => { cache['users/'+u.id] = JSON.stringify(u); S().users = S().users.map(x => x.id === u.id ? u : x); })
 };
 clear();
 if (CFG.apiKey) (async () => {
@@ -2803,6 +2809,151 @@ importJSONBackup = e => {
     last = { d, x, y };
   }, { passive:false });
   vp.addEventListener('touchend', () => last = null);
+})();
+</script>
+<script>
+(() => {
+const $ = id => document.getElementById(id), E = escapeHtml, S = APP_STATE;
+const isAdmin = () => S.currentUser.role === 'super_admin';
+const btn = 'px-3 py-2 rounded-xl text-xs font-bold ';
+const open = new Set();
+let undo = null;
+
+// الشجرة: بطاقات تُفتح بالضغط
+const view = $('view-tree');
+view.innerHTML = `<div class="bg-white rounded-2xl p-3 border space-y-2">
+ <input id="tree-search-input" placeholder="ابحث عن اسم..." class="w-full p-3 rounded-xl bg-ivory border">
+ <div id="tree-search-dropdown" class="hidden max-h-64 overflow-y-auto divide-y"></div>
+ <select id="tree-branch-filter" class="hidden"></select>
+ <div class="flex gap-2 flex-wrap"><button id="t-close" class="${btn}bg-ivory border">إغلاق الفروع</button><button id="t-root" class="${btn}bg-ivory border">من الجد الأكبر</button><button id="t-undo" class="${btn}bg-gold-200 hidden">تراجع عن آخر نقل/حذف</button></div></div>
+ <div id="drill"></div>`;
+$('tree-search-input').oninput = e => handleTreeSearch(e.target.value);
+$('t-close').onclick = () => { open.clear(); renderTree(); };
+$('t-root').onclick = () => { open.clear(); TREE_UI.focusRootId = 'root'; renderTree(); };
+$('t-undo').onclick = () => { if (!undo) return; S.members = JSON.parse(undo); undo = null; persistState(); refreshAllViews(); };
+
+function node(m, depth) {
+  const kids = getChildren(m.id), on = open.has(m.id), female = m.gender === 'female';
+  const card = document.createElement('div');
+  card.innerHTML = `<div data-node-id="${E(m.id)}" class="flex items-center gap-2 p-3 rounded-2xl border-2 shadow-card cursor-pointer ${TREE_UI.highlightedId === m.id ? 'node-highlighted' : ''} ${depth === 0 ? 'bg-forest-900 text-white border-gold-400' : female ? 'bg-rose-50 border-rose-200' : 'bg-white border-forest-900/20'}">
+   <span class="w-7 text-center text-lg font-extrabold">${kids.length ? (on ? '▾' : '◂') : '•'}</span>
+   <span class="flex-1 font-extrabold text-sm">${E(m.name)}${kids.length ? `<small class="block font-normal opacity-70">الأبناء: ${kids.length}</small>` : ''}</span>
+   <button class="${btn}bg-gold-100 text-forest-900">الملف</button></div>`;
+  const head = card.firstElementChild;
+  head.querySelector('button').onclick = e => { e.stopPropagation(); openProfileModal(m.id); };
+  head.onclick = () => {
+    if (!kids.length) return openProfileModal(m.id);
+    if (on) open.delete(m.id);
+    else { getSiblings(m).forEach(x => open.delete(x.id)); open.add(m.id); }
+    renderTree();
+    document.querySelector(`#drill [data-node-id="${m.id}"]`)?.scrollIntoView({ block:'nearest', behavior:'smooth' });
+  };
+  if (on && kids.length) {
+    const box = document.createElement('div');
+    box.className = 'mt-2 mr-3 pr-3 border-r-2 border-gold-400 space-y-2';
+    kids.forEach(k => box.append(node(k, depth + 1)));
+    card.append(box);
+  }
+  return card;
+}
+renderTree = () => {
+  const root = getMemberById(TREE_UI.focusRootId) || getMemberById('root');
+  $('t-undo').classList.toggle('hidden', !undo || !isAdmin());
+  $('drill').replaceChildren(...(root ? [node(root, 0)] : []));
+  if (!root) $('drill').innerHTML = '<p class="p-6 text-center text-sm bg-white rounded-2xl">تظهر الشجرة بعد تسجيل الدخول وموافقة المشرف.</p>';
+};
+fitTreeToScreen = () => {};
+setTreeFocusRoot = id => { TREE_UI.focusRootId = id; open.add(id); renderTree(); };
+jumpToMemberInTree = id => {
+  open.clear(); getLineageChain(id).slice(0, -1).forEach(m => open.add(m.id));
+  TREE_UI.focusRootId = 'root'; TREE_UI.highlightedId = id;
+  navigateTo('tree');
+  setTimeout(() => document.querySelector(`#drill [data-node-id="${id}"]`)?.scrollIntoView({ block:'center' }), 200);
+};
+
+// إدارة العائلة: نقل أو حذف عدة أشخاص
+function manage(id) {
+  const me = getMemberById(id);
+  const list = [...getChildren(id), me].filter(m => m.id !== 'root');
+  openModal(`<div class="p-5 space-y-3"><div class="flex justify-between"><h3 class="font-extrabold">نقل أو حذف: ${E(me.name)}</h3><button onclick="closeModal()">✕</button></div>
+   <p class="text-xs">حدّد الأشخاص. كل شخص ينتقل أو يُحذف مع جميع أبنائه.</p>
+   <div class="space-y-1 max-h-52 overflow-y-auto">${list.map(m => `<label class="flex gap-2 p-2 rounded-lg bg-ivory text-sm font-bold"><input type="checkbox" class="mg" value="${E(m.id)}">${E(m.name)}${m.id === id ? ' (هو نفسه)' : ''}</label>`).join('')}</div>
+   <input id="mg-q" placeholder="ابحث عن الأب الجديد..." class="w-full p-2 rounded-xl border">
+   <select id="mg-to" class="w-full p-2 rounded-xl border text-sm"></select>
+   <div class="flex gap-2"><button id="mg-move" class="${btn}bg-forest-900 text-white">نقل إلى الأب المختار</button><button id="mg-del" class="${btn}bg-red-600 text-white">حذف مع الأبناء</button></div></div>`);
+  const picked = () => [...document.querySelectorAll('.mg:checked')].map(x => x.value);
+  const inside = (m, ids) => ids.some(i => i === m.id || isDescendant(i, m.id));
+  const fill = () => {
+    const q = $('mg-q').value.trim(), ids = picked();
+    $('mg-to').innerHTML = '<option value="">-- اختر الأب --</option>' + S.members.filter(m => m.gender === 'male' && !inside(m, ids) && (!q || getDisambiguatedName(m).includes(q))).map(m => `<option value="${E(m.id)}">${E(getDisambiguatedName(m))}</option>`).join('');
+  };
+  $('mg-q').oninput = fill;
+  document.querySelectorAll('.mg').forEach(x => x.onchange = fill);
+  fill();
+  const done = (field, text) => {
+    S.auditLog.unshift({ id:'aud_' + Date.now(), memberName:me.name, field, oldValue:'—', newValue:text, approver:S.currentUser.name, decidedAt:new Date().toISOString().split('T')[0] });
+    persistState(); closeModal(); refreshAllViews(); showToast('تم: ' + field);
+  };
+  $('mg-move').onclick = () => {
+    const ids = picked(), to = $('mg-to').value;
+    if (!ids.length || !to) return showToast('حدّد الأشخاص والأب الجديد', 'error');
+    undo = JSON.stringify(S.members);
+    ids.forEach(i => getMemberById(i).parentId = to);
+    done('نقل', ids.length + ' إلى ' + getMemberById(to).name);
+  };
+  $('mg-del').onclick = () => {
+    const ids = picked(), gone = S.members.filter(m => inside(m, ids));
+    if (!ids.length || !confirm(`سيُحذف ${gone.length} شخصًا. متابعة؟`)) return;
+    undo = JSON.stringify(S.members);
+    S.members = S.members.filter(m => !gone.includes(m));
+    done('حذف', gone.map(m => m.name).join('، '));
+  };
+}
+openProfileModal = (orig => id => {
+  orig(id);
+  if (!isAdmin()) return;
+  const b = document.createElement('button');
+  b.className = 'm-5 px-4 py-3 rounded-xl bg-red-50 text-red-700 border border-red-200 text-sm font-bold';
+  b.textContent = 'نقل أو حذف (هو وأبناؤه)';
+  b.onclick = () => manage(id);
+  $('modal-content').append(b);
+})(openProfileModal);
+
+// الحسابات والموافقة
+async function accounts() {
+  const box = $('admin-tab-content');
+  box.textContent = 'جارٍ التحميل...';
+  try { S.users = await CLOUD.users(); } catch (e) { box.textContent = 'تعذر التحميل: ' + e.code; return; }
+  if (S.currentAdminTab !== 'users') return;
+  const others = S.users.filter(u => u.id !== S.currentUser.id);
+  box.innerHTML = `<button id="u-ref" class="${btn}bg-ivory border mb-3">تحديث القائمة</button>` + (others.length ? '' : '<p class="text-sm">لا توجد حسابات أخرى بعد.</p>');
+  $('u-ref').onclick = accounts;
+  others.forEach(u => {
+    const d = document.createElement('div'), ok = u.linkStatus === 'approved';
+    d.className = 'p-3 mb-2 rounded-xl bg-ivory border space-y-2';
+    d.innerHTML = `<div class="font-bold text-sm">${E(u.name)}<small class="block font-normal">${E(u.email)} • ${E(u.verificationNote || '—')} • ${ok ? 'مقبول' : u.linkStatus === 'rejected' ? 'مرفوض' : 'بانتظار الموافقة'}</small></div>
+     <select class="w-full p-2 rounded-lg border text-xs"><option value="">بدون ربط بشخص</option>${S.members.map(m => `<option value="${E(m.id)}" ${m.id === u.linkedMemberId ? 'selected' : ''}>${E(getDisambiguatedName(m))}</option>`).join('')}</select>
+     <button class="${btn}bg-emerald-700 text-white">${ok ? 'حفظ الربط' : 'قبول'}</button> <button class="${btn}bg-red-600 text-white">${ok ? 'إلغاء القبول' : 'رفض'}</button>`;
+    const set = async status => {
+      try { await CLOUD.setUser({ ...u, linkStatus:status, linkedMemberId:d.querySelector('select').value || null }); showToast('تم الحفظ'); accounts(); }
+      catch (e) { showToast('لم يتم الحفظ: ' + e.code, 'error'); }
+    };
+    const [yes, no] = d.querySelectorAll('button');
+    yes.onclick = () => set('approved'); no.onclick = () => set('rejected');
+    box.append(d);
+  });
+}
+switchAdminTab = (orig => tab => { orig(tab); if (tab === 'users') accounts(); })(switchAdminTab);
+
+// توضيح سبب عدم ظهور الأسماء
+renderHome = (orig => () => {
+  orig();
+  $('locked')?.remove();
+  if (isAdmin() || S.members.length) return;
+  const guest = S.currentUser.role === 'guest';
+  $('view-home').insertAdjacentHTML('afterbegin', `<div id="locked" class="p-4 rounded-2xl bg-gold-100 border border-gold-400 text-sm font-bold space-y-2"><p>${guest ? 'الأسماء محمية. سجّل الدخول أو أنشئ حسابًا لتظهر الشجرة.' : 'حسابك بانتظار موافقة المشرف.'}</p><button class="${btn}bg-forest-900 text-white">${guest ? 'دخول / حساب جديد' : 'تحقق من الموافقة'}</button></div>`);
+  $('locked').querySelector('button').onclick = () => guest ? openAuthModal() : location.reload();
+})(renderHome);
 })();
 </script>
 </body>
