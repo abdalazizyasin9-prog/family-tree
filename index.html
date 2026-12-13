@@ -2842,11 +2842,20 @@ view.insertAdjacentHTML('beforeend', `<style>
 #drill .grid2{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 #drill .node{width:calc(50% - 5px);background:#ece4d2;border:2px solid #ece4d2;border-radius:16px;padding:10px 4px;font-weight:800;font-size:16px;color:#1B2A24}
 #drill .node small{display:block;font-weight:400;font-size:12px;opacity:.75}
-#drill .node.sel{background:#14533C;border-color:#14533C;color:#fff}
+/* sel: لون الجيل يبقى */
 #drill .node.hit{border-color:#D4AF37}
 #drill .stem{width:3px;height:20px;background:#C5A059;margin:6px auto 0}
 #drill .pill{display:inline-block;background:#ece4d2;color:#86631f;border-radius:99px;padding:5px 14px;font-weight:800;font-size:13px}
 #drill .bar{height:3px;background:#C5A059;margin:0 4px 12px}
+#drill .g1{background:#cfe8d8}#drill .g2{background:#ffe59a}#drill .g3{background:#ffcfa8}#drill .g4{background:#dccdf5}#drill .g5{background:#c3ece8}#drill .g6{background:#dcd8cf}
+#drill .node.m,#drill .node.f{border-width:2px;border-style:solid;border-right-width:9px}
+#drill .node.m{border-color:#2563eb}#drill .node.f{border-color:#db2777}
+#drill .node i{font-style:normal;margin-left:5px}#drill .node.m i{color:#1d4ed8}#drill .node.f i{color:#be185d}
+#drill .node.sel{color:#1B2A24;outline:4px solid #14533C;outline-offset:1px}
+#drill .node.hit{box-shadow:0 0 0 7px #D4AF37}
+#drill .key{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;font-size:11px;font-weight:700;margin-top:10px}
+#drill .key span,#drill span.pill,#drill .gen b{border-radius:99px;padding:2px 9px;color:#1B2A24}
+#drill .gen b{display:inline-block}
 </style>`);
 renderTree = () => {
   const root = getMemberById(TREE_UI.focusRootId) || getMemberById('root'), box = $('drill');
@@ -2857,14 +2866,15 @@ renderTree = () => {
   const bad = path.findIndex((id, i) => i && getMemberById(id)?.parentId !== path[i - 1]);
   if (bad > 0) path = path.slice(0, bad);
   const last = getMemberById(path[path.length - 1]);
-  const card = (m, level) => `<button class="node ${path[level] === m.id ? 'sel' : ''} ${TREE_UI.highlightedId === m.id ? 'hit' : ''}" data-node-id="${E(m.id)}" data-level="${level}">${E(m.name)}<small>${level ? count(getChildren(m.id).length) : 'الجد الأكبر'}</small></button>`;
+  const card = (m, level) => `<button class="node g${Math.min(getGeneration(m.id) + 1, 6)} ${m.gender === 'female' ? 'f' : 'm'} ${path[level] === m.id ? 'sel' : ''} ${TREE_UI.highlightedId === m.id ? 'hit' : ''}" data-node-id="${E(m.id)}" data-level="${level}"><i>${m.gender === 'female' ? '♀' : '♂'}</i>${E(m.name)}<small>${level ? count(getChildren(m.id).length) : 'الجد الأكبر'}</small></button>`;
   let html = `<div class="path"><span>المسار: <b>${path.map(id => E(getMemberById(id).name)).join(' ← ')}</b></span><button class="prof">عرض الملف</button></div>
-    <div class="gen">الجيل ${ar(getGeneration(root.id) + 1)}</div><div class="grid2">${card(root, 0)}</div>`;
+    <div class="key"><span style="border:2px solid #2563eb">♂ ذكر</span><span style="border:2px solid #db2777">♀ أنثى</span>${[1,2,3,4,5,6].slice(0, getMaxGeneration() + 1).map(g => `<span class="g${g}">الجيل ${ar(g)}</span>`).join('')}</div>
+    <div class="gen"><b class="g${Math.min(getGeneration(root.id) + 1, 6)}">الجيل ${ar(getGeneration(root.id) + 1)}</b></div><div class="grid2">${card(root, 0)}</div>`;
   path.forEach((id, i) => {
     const m = getMemberById(id), kids = getChildren(id);
     if (!kids.length) return;
     html += `<div class="stem"></div><div class="pill">أبناء ${E(m.name)} · ${ar(kids.length)}</div><div class="stem" style="margin:0 auto;height:12px"></div><div class="bar"></div>
-      <div class="gen">الجيل ${ar(getGeneration(id) + 2)}</div><div class="grid2">${kids.map(k => card(k, i + 1)).join('')}</div>`;
+      <div class="gen"><b class="g${Math.min(getGeneration(id) + 2, 6)}">الجيل ${ar(getGeneration(id) + 2)}</b></div><div class="grid2">${kids.map(k => card(k, i + 1)).join('')}</div>`;
   });
   box.innerHTML = html;
   box.querySelector('.prof').onclick = () => openProfileModal(last.id);
