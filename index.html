@@ -397,7 +397,7 @@
             <!-- Smart Branch Focus Filter -->
             <select id="tree-branch-filter" onchange="setTreeFocusRoot(this.value)" class="px-3 py-2 rounded-xl bg-ivory border border-forest-900/15 text-xs sm:text-sm font-bold text-forest-900 outline-none focus:border-forest-800">
               <option value="root">عرض الشجرة كاملة (الجد الأكبر)</option>
-              <option value="b1">فرع: ع ← فتحي</option>
+              <option value="b1_1">فرع فتحي</option>
               <option value="b2">فرع: نايف</option>
               <option value="b3">فرع: محمد</option>
               <option value="b4">فرع: فائق</option>
@@ -466,7 +466,7 @@
           <input id="dir-search" type="text" oninput="renderDirectory()" placeholder="ابحث بالاسم أو النسب..." class="lg:col-span-2 px-4 py-2.5 rounded-xl bg-ivory border border-forest-900/15 text-sm outline-none focus:border-forest-800" />
           <select id="dir-branch" onchange="renderDirectory()" class="px-3 py-2.5 rounded-xl bg-ivory border border-forest-900/15 text-sm font-semibold text-forest-900 outline-none">
             <option value="all">جميع الفروع</option>
-            <option value="b1">فرع ع وفتحي</option>
+            <option value="b1_1">فرع فتحي</option>
             <option value="b2">فرع نايف</option>
             <option value="b3">فرع محمد</option>
             <option value="b4">فرع فائق</option>
@@ -706,6 +706,13 @@ async function load(user) {
   S().photos = await list('photos', ...(admin ? [] : [F.where('status','==','approved')]));
   if (admin) {
     for (const u of S().users) { const m = S().members.find(x => x.id === u.linkedMemberId); if (m && u.linkStatus === 'approved' && u.privacy) m.privacy = { ...m.privacy, ...u.privacy }; }
+    const f = S().members.find(m => m.id === 'b1_1');
+    if (f && f.parentId === 'b1' && S().members.filter(m => m.parentId === 'b1').length === 1) {
+      f.parentId = 'root';
+      S().members = S().members.filter(m => m.id !== 'b1');
+      const day = new Date().toISOString().split('T')[0];
+      S().auditLog.unshift({ id:'aud_fix_b1', memberName:f.name, field:'الأب', oldValue:'ع', newValue:'عبد القادر', approver:S().currentUser.name, decidedAt:day });
+    }
     if (S().members.length) await save();
   }
 }
@@ -1273,7 +1280,7 @@ else window.addEventListener('load', () => window.showToast('أضف إعدادا
 
     function setTreeFocusRoot(rootId) {
       TREE_UI.focusRootId = rootId;
-      document.getElementById('tree-branch-filter').value = ['root', 'b1', 'b2', 'b3', 'b4'].includes(rootId) ? rootId : 'root';
+      document.getElementById('tree-branch-filter').value = ['root', 'b1_1', 'b2', 'b3', 'b4'].includes(rootId) ? rootId : 'root';
       renderTree();
       fitTreeToScreen();
     }
