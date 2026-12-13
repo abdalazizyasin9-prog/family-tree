@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>شجرة عائلة ياسين – فرع عبد القادر ياسين ياسين | عانين - جنين</title>
+  <meta name="robots" content="noindex" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0F3D2E" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
 
   <!-- Google Fonts: Cairo & Tajawal -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -692,7 +696,8 @@ async function list(name, ...w) {
 }
 async function load(user) {
   clear(); me = user;
-  if (!user) return;
+  stop.splice(0).forEach(off => off());
+  if (!user) return loadNames();
   const admin = (await F.getDoc(ref('admins', user.uid))).exists();
   const snap = await F.getDoc(ref('users', user.uid));
   const p = snap.exists() ? snap.data() : {};
@@ -702,7 +707,7 @@ async function load(user) {
   }
   S().currentUser = { ...p, id:user.uid, email:user.email, name:p.name || user.email, role: admin ? 'super_admin' : 'member' };
   if (p.id) cache['users/'+user.uid] = JSON.stringify({ ...p, id:user.uid });
-  if (!admin && p.linkStatus !== 'approved') { S().users = p.id ? [p] : []; return window.showToast('حسابك بانتظار موافقة المشرف', 'info'); }
+  if (!admin && p.linkStatus !== 'approved') { S().users = p.id ? [p] : []; await loadNames(); return window.showToast('حسابك بانتظار موافقة المشرف', 'info'); }
   const data = await F.getDoc(ref('family', admin ? 'private' : 'public'));
   if (data.exists()) Object.assign(S(), JSON.parse(data.data().payload));
   S().users = admin ? await list('users') : [{ ...p, id:user.uid }];
@@ -718,7 +723,20 @@ async function load(user) {
       S().auditLog.unshift({ id:'aud_fix_b1', memberName:f.name, field:'الأب', oldValue:'ع', newValue:'عبد القادر', approver:S().currentUser.name, decidedAt:day });
     }
     if (S().members.length) await save();
+    watch();
   }
+}
+const stop = [];
+async function loadNames() {
+  const d = await F.getDoc(ref('family', 'names'));
+  if (d.exists()) S().members = JSON.parse(d.data().payload);
+}
+function watch() {
+  for (const [name, key] of [['requests','editRequests'],['photos','photos'],['users','users']])
+    stop.push(F.onSnapshot(F.collection(db, name), s => {
+      S()[key] = s.docs.map(d => { const x = { ...d.data(), id:d.id }; cache[name+'/'+d.id] = JSON.stringify(x); return x; });
+      window.onPending();
+    }, () => {}));
 }
 function redact(m) {
   const c = { ...m, privacy:{ ...m.privacy }, reviewNote:'', notes:'' }, p = m.privacy || {};
@@ -735,6 +753,8 @@ async function save() {
     const pub = { members:s.members.map(redact), historyRecords:s.historyRecords, updates:s.updates };
     await F.setDoc(ref('family','private'), { payload:JSON.stringify(full) });
     await F.setDoc(ref('family','public'), { payload:JSON.stringify(pub) });
+    const hidden = { hideBirthDate:true, hideMaritalStatus:true, hideResidence:true };
+    await F.setDoc(ref('family','names'), { payload:JSON.stringify(s.members.map(({ id, name, gender, parentId }) => ({ id, name, gender, parentId, privacy:hidden }))) });
   }
   for (const [name, items] of [['users',s.users],['requests',s.editRequests],['photos',s.photos]]) for (const x of items) {
     if (name === 'requests' && !x.requesterUid) x.requesterUid = me.uid;
@@ -2842,7 +2862,7 @@ view.insertAdjacentHTML('beforeend', `<style>
 #drill .grid2{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 #drill .node{width:calc(50% - 5px);background:#ece4d2;border:2px solid #ece4d2;border-radius:16px;padding:10px 4px;font-weight:800;font-size:16px;color:#1B2A24}
 #drill .node small{display:block;font-weight:400;font-size:12px;opacity:.75}
-#drill .prof{position:sticky;bottom:88px;z-index:5;display:block;margin:14px auto 0;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#drill .prof{position:fixed;left:12px;bottom:76px;z-index:30;max-width:60%;overflow:hidden;text-overflow:ellipsis;font-size:12px;padding:7px 12px;border-radius:99px;box-shadow:0 3px 10px rgba(0,0,0,.25)}
 #drill .node.m,#drill .node.f{border-width:4px;border-right-width:4px}
 #drill .node i{display:inline-block;width:22px;height:22px;line-height:22px;border-radius:50%;color:#fff!important;font-size:15px}
 #drill .node.m i{background:#2563eb}#drill .node.f i{background:#db2777}
@@ -2863,7 +2883,7 @@ view.insertAdjacentHTML('beforeend', `<style>
 renderTree = () => {
   const root = getMemberById(TREE_UI.focusRootId) || getMemberById('root'), box = $('drill');
   $('t-undo').classList.toggle('hidden', !undo || !isAdmin());
-  if (!root) { box.innerHTML = '<p>تظهر الشجرة بعد تسجيل الدخول وموافقة المشرف.</p>'; return; }
+  if (!root) { box.innerHTML = '<p>لم تُنشر الأسماء بعد.</p>'; return; }
   if (!path || (path.length && path[0] !== root.id)) path = [root.id];
   // أسقط أي اختيار لم يعد صحيحًا بعد نقل أو حذف
   const bad = path.findIndex((id, i) => i && getMemberById(id)?.parentId !== path[i - 1]);
@@ -2879,7 +2899,7 @@ renderTree = () => {
     html += `<div class="stem"></div><div class="pill">أبناء ${E(m.name)} · ${ar(kids.length)}</div><div class="stem" style="margin:0 auto;height:12px"></div><div class="bar"></div>
       <div class="gen"><b class="g${Math.min(getGeneration(id) + 2, 6)}">الجيل ${ar(getGeneration(id) + 2)}</b></div><div class="grid2">${kids.map(k => card(k, i + 1)).join('')}</div>`;
   });
-  box.innerHTML = html + `<button class="prof">عرض ملف: ${E(last.name)}</button>`;
+  box.innerHTML = html + `<button class="prof">ملف: ${E(last.name.split(' بن ')[0])}</button>`;
   box.querySelector('.prof').onclick = () => openProfileModal(last.id);
   box.querySelectorAll('.node').forEach(b => b.onclick = () => {
     const level = +b.dataset.level, id = b.dataset.nodeId;
@@ -2981,6 +3001,83 @@ renderHome = (orig => () => {
   $('view-home').insertAdjacentHTML('afterbegin', `<div id="locked" class="p-4 rounded-2xl bg-gold-100 border border-gold-400 text-sm font-bold space-y-2"><p>${guest ? 'الأسماء محمية. سجّل الدخول أو أنشئ حسابًا لتظهر الشجرة.' : 'حسابك بانتظار موافقة المشرف.'}</p><button class="${btn}bg-forest-900 text-white">${guest ? 'دخول / حساب جديد' : 'تحقق من الموافقة'}</button></div>`);
   $('locked').querySelector('button').onclick = () => guest ? openAuthModal() : location.reload();
 })(renderHome);
+})();
+</script>
+<script>
+(() => {
+const S = APP_STATE, $ = id => document.getElementById(id);
+const admin = () => S.currentUser.role === 'super_admin';
+const approved = () => admin() || (S.currentUser.role === 'member' && S.currentUser.linkStatus === 'approved');
+const pending = () => [
+  ...S.editRequests.filter(r => r.status === 'pending').map(r => ['requests', `طلب من ${r.requesterName}: ${r.fieldLabel} – ${r.memberName}`]),
+  ...S.photos.filter(p => p.status === 'pending').map(p => ['photos', `صورة بانتظار الموافقة: ${p.title}`]),
+  ...S.users.filter(u => u.linkStatus === 'pending' && u.id !== S.currentUser.id).map(u => ['users', `حساب جديد: ${u.name}`])
+];
+updateAuthUI = (orig => () => {
+  orig();
+  if (!admin()) return;
+  const n = pending().length;
+  $('notif-badge').textContent = n;
+  $('notif-badge').classList.toggle('hidden', !n);
+})(updateAuthUI);
+openNotificationsModal = (orig => () => {
+  if (!admin()) return orig();
+  const list = pending();
+  openModal(`<div class="p-5 space-y-2"><div class="flex justify-between"><h3 class="font-extrabold">بانتظار موافقتك (${list.length})</h3><button onclick="closeModal()">✕</button></div>${list.map(([tab, t]) => `<button data-tab="${tab}" class="block w-full text-right p-3 rounded-xl bg-ivory text-sm font-bold">${escapeHtml(t)}</button>`).join('') || '<p class="text-sm">لا توجد طلبات.</p>'}</div>`);
+  document.querySelectorAll('#modal-content [data-tab]').forEach(b => b.onclick = () => { closeModal(); S.currentAdminTab = b.dataset.tab; navigateTo('admin'); });
+})(openNotificationsModal);
+let seen = 0;
+window.onPending = () => {
+  updateAuthUI();
+  const n = pending().length;
+  if (n > seen) showToast('لديك طلب جديد بانتظار الموافقة', 'info');
+  seen = n;
+};
+openProfileModal = (orig => id => {
+  orig(id);
+  if (!approved()) document.querySelector('#modal-content [onclick^="openEditRequestModal"]')?.remove();
+})(openProfileModal);
+openPhotoUploadModal = (orig => () => {
+  if (S.currentUser.role !== 'guest' && !approved()) return showToast('رفع الصور متاح بعد قبول حسابك', 'info');
+  orig();
+})(openPhotoUploadModal);
+openEditRequestModal = (orig => id => {
+  orig(id);
+  if (id === 'root') return;
+  const sel = $('req-field');
+  sel.add(new Option('حذف هذا الشخص (مع أبنائه)', 'delete'));
+  sel.addEventListener('change', () => { $('req-new-val').value = sel.value === 'delete' ? 'حذف' : ''; });
+})(openEditRequestModal);
+decideEditRequest = (orig => (id, decision) => {
+  const r = S.editRequests.find(x => x.id === id);
+  if (r && r.field === 'delete' && decision === 'approved') {
+    const gone = S.members.filter(m => m.id === r.memberId || isDescendant(r.memberId, m.id));
+    if (r.memberId === 'root' || !confirm(`سيُحذف ${gone.length} شخصًا. متابعة؟`)) return;
+    S.members = S.members.filter(m => !gone.includes(m));
+  }
+  orig(id, decision);
+})(decideEditRequest);
+})();
+</script>
+<script>
+(() => {
+// تثبيت التطبيق
+let prompt_ = null;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt_ = e; });
+if (!standalone) {
+  const b = document.createElement('button');
+  b.textContent = '⬇ تثبيت التطبيق';
+  b.className = 'no-print';
+  b.style.cssText = 'display:block;margin:10px auto 0;background:#14533C;color:#fff;border-radius:99px;padding:8px 18px;font-weight:800;font-size:13px';
+  b.onclick = async () => {
+    if (prompt_) { prompt_.prompt(); await prompt_.userChoice; prompt_ = null; return; }
+    openModal('<div class="p-5 space-y-2 text-sm"><b>تثبيت التطبيق</b><p>أندرويد أو الحاسوب: افتح الرابط في Chrome، ثم القائمة ⋮ ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</p><p>آيفون: افتح الرابط في Safari، ثم زر المشاركة ← «إضافة إلى الشاشة الرئيسية».</p><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-ivory font-bold">إغلاق</button></div>');
+  };
+  document.querySelector('main').prepend(b);
+  addEventListener('appinstalled', () => b.remove());
+}
 })();
 </script>
 </body>
