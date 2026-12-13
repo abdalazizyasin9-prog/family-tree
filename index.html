@@ -2816,7 +2816,6 @@ importJSONBackup = e => {
 const $ = id => document.getElementById(id), E = escapeHtml, S = APP_STATE;
 const isAdmin = () => S.currentUser.role === 'super_admin';
 const btn = 'px-3 py-2 rounded-xl text-xs font-bold ';
-const open = new Set();
 let undo = null;
 
 // الشجرة: بطاقات تُفتح بالضغط
@@ -2825,47 +2824,62 @@ view.innerHTML = `<div class="bg-white rounded-2xl p-3 border space-y-2">
  <input id="tree-search-input" placeholder="ابحث عن اسم..." class="w-full p-3 rounded-xl bg-ivory border">
  <div id="tree-search-dropdown" class="hidden max-h-64 overflow-y-auto divide-y"></div>
  <select id="tree-branch-filter" class="hidden"></select>
- <div class="flex gap-2 flex-wrap"><button id="t-close" class="${btn}bg-ivory border">إغلاق الفروع</button><button id="t-root" class="${btn}bg-ivory border">من الجد الأكبر</button><button id="t-undo" class="${btn}bg-gold-200 hidden">تراجع عن آخر نقل/حذف</button></div></div>
+ <div class="flex gap-2 flex-wrap"><button id="t-close" class="${btn}bg-ivory border">طي الشجرة</button><button id="t-root" class="${btn}bg-ivory border">من الجد الأكبر</button><button id="t-undo" class="${btn}bg-gold-200 hidden">تراجع عن آخر نقل/حذف</button></div></div>
  <div id="drill"></div>`;
 $('tree-search-input').oninput = e => handleTreeSearch(e.target.value);
-$('t-close').onclick = () => { open.clear(); renderTree(); };
-$('t-root').onclick = () => { open.clear(); TREE_UI.focusRootId = 'root'; renderTree(); };
+$('t-close').onclick = () => { path = null; renderTree(); };
+$('t-root').onclick = () => { path = null; TREE_UI.focusRootId = 'root'; renderTree(); };
 $('t-undo').onclick = () => { if (!undo) return; S.members = JSON.parse(undo); undo = null; persistState(); refreshAllViews(); };
 
-function node(m, depth) {
-  const kids = getChildren(m.id), on = open.has(m.id), female = m.gender === 'female';
-  const card = document.createElement('div');
-  card.innerHTML = `<div data-node-id="${E(m.id)}" class="flex items-center gap-2 p-3 rounded-2xl border-2 shadow-card cursor-pointer ${TREE_UI.highlightedId === m.id ? 'node-highlighted' : ''} ${depth === 0 ? 'bg-forest-900 text-white border-gold-400' : female ? 'bg-rose-50 border-rose-200' : 'bg-white border-forest-900/20'}">
-   <span class="w-7 text-center text-lg font-extrabold">${kids.length ? (on ? '▾' : '◂') : '•'}</span>
-   <span class="flex-1 font-extrabold text-sm">${E(m.name)}${kids.length ? `<small class="block font-normal opacity-70">الأبناء: ${kids.length}</small>` : ''}</span>
-   <button class="${btn}bg-gold-100 text-forest-900">الملف</button></div>`;
-  const head = card.firstElementChild;
-  head.querySelector('button').onclick = e => { e.stopPropagation(); openProfileModal(m.id); };
-  head.onclick = () => {
-    if (!kids.length) return openProfileModal(m.id);
-    if (on) open.delete(m.id);
-    else { getSiblings(m).forEach(x => open.delete(x.id)); open.add(m.id); }
-    renderTree();
-    document.querySelector(`#drill [data-node-id="${m.id}"]`)?.scrollIntoView({ block:'nearest', behavior:'smooth' });
-  };
-  if (on && kids.length) {
-    const box = document.createElement('div');
-    box.className = 'mt-2 mr-3 pr-3 border-r-2 border-gold-400 space-y-2';
-    kids.forEach(k => box.append(node(k, depth + 1)));
-    card.append(box);
-  }
-  return card;
-}
+let path = null;
+const ar = n => n.toLocaleString('ar-EG');
+const count = n => n ? `${ar(n)} ${n === 1 ? 'ابن' : 'أبناء'}` : '—';
+view.insertAdjacentHTML('beforeend', `<style>
+#drill{background:#fffdf8;border:1px solid #e4dccb;border-radius:24px;padding:14px;text-align:center}
+#drill .path{text-align:right;font-size:13px;border-bottom:1px solid #e4dccb;padding-bottom:10px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+#drill .prof{background:#C5A059;color:#08241B;border-radius:10px;padding:8px 12px;font-weight:800;white-space:nowrap}
+#drill .gen{text-align:right;font-size:12px;color:#6b776f;margin:10px 0 4px}
+#drill .grid2{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+#drill .node{width:calc(50% - 5px);background:#ece4d2;border:2px solid #ece4d2;border-radius:16px;padding:10px 4px;font-weight:800;font-size:16px;color:#1B2A24}
+#drill .node small{display:block;font-weight:400;font-size:12px;opacity:.75}
+#drill .node.sel{background:#14533C;border-color:#14533C;color:#fff}
+#drill .node.hit{border-color:#D4AF37}
+#drill .stem{width:3px;height:20px;background:#C5A059;margin:6px auto 0}
+#drill .pill{display:inline-block;background:#ece4d2;color:#86631f;border-radius:99px;padding:5px 14px;font-weight:800;font-size:13px}
+#drill .bar{height:3px;background:#C5A059;margin:0 4px 12px}
+</style>`);
 renderTree = () => {
-  const root = getMemberById(TREE_UI.focusRootId) || getMemberById('root');
+  const root = getMemberById(TREE_UI.focusRootId) || getMemberById('root'), box = $('drill');
   $('t-undo').classList.toggle('hidden', !undo || !isAdmin());
-  $('drill').replaceChildren(...(root ? [node(root, 0)] : []));
-  if (!root) $('drill').innerHTML = '<p class="p-6 text-center text-sm bg-white rounded-2xl">تظهر الشجرة بعد تسجيل الدخول وموافقة المشرف.</p>';
+  if (!root) { box.innerHTML = '<p>تظهر الشجرة بعد تسجيل الدخول وموافقة المشرف.</p>'; return; }
+  if (!path || path[0] !== root.id) path = [root.id];
+  // أسقط أي اختيار لم يعد صحيحًا بعد نقل أو حذف
+  const bad = path.findIndex((id, i) => i && getMemberById(id)?.parentId !== path[i - 1]);
+  if (bad > 0) path = path.slice(0, bad);
+  const last = getMemberById(path[path.length - 1]);
+  const card = (m, level) => `<button class="node ${path[level] === m.id ? 'sel' : ''} ${TREE_UI.highlightedId === m.id ? 'hit' : ''}" data-node-id="${E(m.id)}" data-level="${level}">${E(m.name)}<small>${level ? count(getChildren(m.id).length) : 'الجد الأكبر'}</small></button>`;
+  let html = `<div class="path"><span>المسار: <b>${path.map(id => E(getMemberById(id).name)).join(' ← ')}</b></span><button class="prof">عرض الملف</button></div>
+    <div class="gen">الجيل ${ar(getGeneration(root.id) + 1)}</div><div class="grid2">${card(root, 0)}</div>`;
+  path.forEach((id, i) => {
+    const m = getMemberById(id), kids = getChildren(id);
+    if (!kids.length) return;
+    html += `<div class="stem"></div><div class="pill">أبناء ${E(m.name)} · ${ar(kids.length)}</div><div class="stem" style="margin:0 auto;height:12px"></div><div class="bar"></div>
+      <div class="gen">الجيل ${ar(getGeneration(id) + 2)}</div><div class="grid2">${kids.map(k => card(k, i + 1)).join('')}</div>`;
+  });
+  box.innerHTML = html;
+  box.querySelector('.prof').onclick = () => openProfileModal(last.id);
+  box.querySelectorAll('.node').forEach(b => b.onclick = () => {
+    const level = +b.dataset.level, id = b.dataset.nodeId;
+    path = [...path.slice(0, level), id];
+    renderTree();
+    const next = box.querySelector(`.node[data-level="${level + 1}"]`);
+    (next ? next.parentElement.previousElementSibling : box.querySelector(`[data-node-id="${id}"]`)).scrollIntoView({ block:'center', behavior:'smooth' });
+  });
 };
 fitTreeToScreen = () => {};
-setTreeFocusRoot = id => { TREE_UI.focusRootId = id; open.add(id); renderTree(); };
+setTreeFocusRoot = id => { TREE_UI.focusRootId = id; path = [id]; renderTree(); };
 jumpToMemberInTree = id => {
-  open.clear(); getLineageChain(id).slice(0, -1).forEach(m => open.add(m.id));
+  path = getLineageChain(id).map(m => m.id);
   TREE_UI.focusRootId = 'root'; TREE_UI.highlightedId = id;
   navigateTo('tree');
   setTimeout(() => document.querySelector(`#drill [data-node-id="${id}"]`)?.scrollIntoView({ block:'center' }), 200);
