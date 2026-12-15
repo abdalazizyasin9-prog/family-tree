@@ -8,6 +8,10 @@
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#0F3D2E" />
   <link rel="apple-touch-icon" href="icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="شجرة ياسين" />
 
   <!-- Google Fonts: Cairo & Tajawal -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -3061,23 +3065,73 @@ decideEditRequest = (orig => (id, decision) => {
 </script>
 <script>
 (() => {
-// تثبيت التطبيق
+// تثبيت التطبيق الذكي (أندرويد، آيفون، والحاسوب)
 let prompt_ = null;
-const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt_ = e; });
-if (!standalone) {
-  const b = document.createElement('button');
-  b.textContent = '⬇ تثبيت التطبيق';
-  b.className = 'no-print';
-  b.style.cssText = 'display:block;margin:10px auto 0;background:#14533C;color:#fff;border-radius:99px;padding:8px 18px;font-weight:800;font-size:13px';
-  b.onclick = async () => {
-    if (prompt_) { prompt_.prompt(); await prompt_.userChoice; prompt_ = null; return; }
-    openModal('<div class="p-5 space-y-2 text-sm"><b>تثبيت التطبيق</b><p>أندرويد أو الحاسوب: افتح الرابط في Chrome، ثم القائمة ⋮ ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</p><p>آيفون: افتح الرابط في Safari، ثم زر المشاركة ← «إضافة إلى الشاشة الرئيسية».</p><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-ivory font-bold">إغلاق</button></div>');
-  };
-  document.querySelector('main').prepend(b);
-  addEventListener('appinstalled', () => b.remove());
+const ua = navigator.userAgent || '';
+const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInApp = /WhatsApp|FBAN|FBAV|Instagram|Snapchat|Twitter|Line|MicroMessenger/i.test(ua);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+if (standalone) return;
+
+function showSmartBar(htmlContent, showDownArrow = false) {
+  let bar = document.getElementById('pwa-smart-bar');
+  if (bar) bar.remove();
+  bar = document.createElement('div');
+  bar.id = 'pwa-smart-bar';
+  bar.className = 'no-print';
+  bar.style.cssText = 'position:fixed;bottom:74px;left:12px;right:12px;max-width:440px;margin:0 auto;z-index:60;background:#0F3D2E;color:#fff;border:1.5px solid #C5A059;border-radius:18px;padding:12px 14px;box-shadow:0 12px 30px rgba(0,0,0,0.28);font-size:13px;line-height:1.6;direction:rtl;';
+  bar.innerHTML = `
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+      <div style="flex:1;">${htmlContent}</div>
+      <button onclick="this.closest('#pwa-smart-bar').remove()" style="background:rgba(255,255,255,0.15);color:#fff;border:none;border-radius:50%;width:26px;height:26px;font-weight:bold;cursor:pointer;flex-shrink:0;">✕</button>
+    </div>
+    ${showDownArrow ? '<div style="position:absolute;bottom:-9px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:9px solid #C5A059;"></div>' : ''}
+  `;
+  document.body.appendChild(bar);
+}
+
+const b = document.createElement('button');
+b.id = 'pwa-install-btn';
+b.innerHTML = '<i class="fa-solid fa-download" style="margin-left:6px;"></i>تثبيت التطبيق';
+b.className = 'no-print';
+b.style.cssText = 'display:block;margin:10px auto 0;background:#14533C;color:#fff;border:1px solid rgba(197,160,89,0.5);border-radius:99px;padding:8px 20px;font-weight:800;font-size:13px;box-shadow:0 4px 12px rgba(15,61,46,0.18);cursor:pointer;';
+
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  prompt_ = e;
+});
+
+b.onclick = async () => {
+  if (prompt_) {
+    prompt_.prompt();
+    const res = await prompt_.userChoice;
+    prompt_ = null;
+    if (res && res.outcome === 'accepted') {
+      b.remove();
+      document.getElementById('pwa-smart-bar')?.remove();
+    }
+    return;
+  }
+  if (isInApp) {
+    showSmartBar('<b style="color:#EFE2C2;">للتثبيت المباشر:</b> افتح الرابط في متصفح <b>Safari</b> أو <b>Chrome</b> (من خيار الفتح في المتصفح) ثم اضغط «تثبيت التطبيق».');
+  } else if (isIOS) {
+    showSmartBar('<b style="color:#EFE2C2;">تثبيت التطبيق على آيفون:</b><br>1) اضغط زر المشاركة <span style="display:inline-block;background:rgba(255,255,255,0.18);padding:1px 7px;border-radius:6px;margin:0 2px;">⬆️</span> أسفل الشاشة.<br>2) اختر <b>«إضافة إلى الشاشة الرئيسية»</b>.', true);
+  } else {
+    showSmartBar('<b style="color:#EFE2C2;">تثبيت التطبيق:</b> اضغط على قائمة المتصفح <span style="display:inline-block;background:rgba(255,255,255,0.18);padding:0 6px;border-radius:6px;">⋮</span> ثم اختر <b>«تثبيت التطبيق»</b>.');
+  }
+};
+
+document.querySelector('main').prepend(b);
+addEventListener('appinstalled', () => {
+  b.remove();
+  document.getElementById('pwa-smart-bar')?.remove();
+  if (typeof showToast === 'function') showToast('تم تثبيت التطبيق على جهازك بنجاح');
+});
 })();
 </script>
 </body>
